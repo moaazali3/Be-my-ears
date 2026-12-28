@@ -1,0 +1,12 @@
+*.apk
+*.idsig
+.gradle/
+build/
+app/build/
+app/app/build/
+local.properties
+app/app/src/main/assets/tinyasr.wasm
+app/app/src/main/assets/ar.tzf
+app/app/src/main/assets/ar.tzf.gz
+app/app/src/main/assets/silero_vad.onnx
+app/app/src/main/assets/silero_vad.onnx.gz
