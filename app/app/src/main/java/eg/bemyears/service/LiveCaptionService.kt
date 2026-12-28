@@ -14,10 +14,12 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import eg.bemyears.MainActivity
 import eg.bemyears.R
+import eg.bemyears.audio.StreamAgc
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.engine.LiveSession
 import eg.bemyears.engine.NativeDiarizer
@@ -26,9 +28,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
-import kotlin.math.sqrt
 
 data class CaptionTurn(
     val text: String,
@@ -95,7 +98,8 @@ internal class FloatRingBuffer(private val capacity: Int) {
 class LiveCaptionService : Service() {
 
     private val running = AtomicBoolean(false)
-    private var worker: Thread? = null
+    private var captureWorker: Thread? = null
+    private var asrWorker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -192,11 +196,12 @@ class LiveCaptionService : Service() {
             )
         }
 
-        worker = thread(name = "live-caption-audio") {
+        asrWorker = thread(name = "live-asr-worker") {
             var recorder: AudioRecord? = null
             var session: LiveSession? = null
             var diarizer: NativeDiarizer? = null
             val ring = FloatRingBuffer(SAMPLE_RATE * 12)
+            val queue = LinkedBlockingQueue<Pair<FloatArray, Float>>(48) // ~15 s headroom
 
             try {
                 AsrEngine.ensure(applicationContext)
@@ -231,36 +236,45 @@ class LiveCaptionService : Service() {
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT
                 ).coerceAtLeast(CHUNK_SAMPLES * 2)
+                // At least 2 s PCM buffer so capture never overruns
+                val recBufBytes = maxOf(minBuf * 4, SAMPLE_RATE * 2 * 2)
 
                 recorder = AudioRecord(
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf * 2
+                    recBufBytes
                 )
                 if (recorder.state != AudioRecord.STATE_INITIALIZED) {
                     throw IllegalStateException("تعذّر فتح المايكروفون")
                 }
 
-                recorder.startRecording()
-                val shortBuf = ShortArray(CHUNK_SAMPLES)
-                val floatBuf = FloatArray(CHUNK_SAMPLES)
+                val activeRecorder = recorder
+                activeRecorder.startRecording()
 
-                while (running.get()) {
-                    val read = recorder.read(shortBuf, 0, CHUNK_SAMPLES, AudioRecord.READ_BLOCKING)
-                    if (read <= 0) continue
-
-                    var sq = 0.0
-                    for (i in 0 until read) {
-                        val v = shortBuf[i] / 32768f
-                        floatBuf[i] = v
-                        sq += v * v
+                // Producer thread: ONLY drains AudioRecord + AGC; never blocks on TinyASR.
+                captureWorker = thread(name = "live-audio-capture") {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                    val shortBuf = ShortArray(CHUNK_SAMPLES)
+                    val floatBuf = FloatArray(CHUNK_SAMPLES)
+                    val agc = StreamAgc()
+                    while (running.get()) {
+                        val read = activeRecorder.read(shortBuf, 0, CHUNK_SAMPLES, AudioRecord.READ_BLOCKING)
+                        if (read <= 0) continue
+                        for (i in 0 until read) {
+                            floatBuf[i] = shortBuf[i] / 32768f
+                        }
+                        val level = agc.process(floatBuf, read)
+                        val chunkCopy = floatBuf.copyOf(read)
+                        queue.offer(chunkCopy to level)
                     }
-                    val rms = sqrt(sq / read).toFloat()
-                    val level = ((rms - 0.004f) / 0.14f).coerceIn(0f, 1f)
+                }
 
-                    val chunk = if (read == CHUNK_SAMPLES) floatBuf else floatBuf.copyOf(read)
+                // Consumer loop: feeds buffered PCM chunks into TinyASR beam=4 live session.
+                while (running.get() || queue.isNotEmpty()) {
+                    val item = queue.poll(120, TimeUnit.MILLISECONDS) ?: continue
+                    val (chunk, level) = item
                     ring.push(chunk)
                     val eventsJson = session.push(chunk)
                     applyEvents(eventsJson, level, ring, diarizer)
@@ -281,6 +295,10 @@ class LiveCaptionService : Service() {
             } finally {
                 running.set(false)
                 try { recorder?.stop() } catch (_: Throwable) {}
+                captureWorker?.let { t ->
+                    try { t.join(1000) } catch (_: InterruptedException) {}
+                }
+                captureWorker = null
                 try { recorder?.release() } catch (_: Throwable) {}
                 try { session?.close() } catch (_: Throwable) {}
                 try { diarizer?.close() } catch (_: Throwable) {}
@@ -298,10 +316,14 @@ class LiveCaptionService : Service() {
 
     private fun stopCapture() {
         running.set(false)
-        worker?.let { t ->
+        captureWorker?.let { t ->
+            try { t.join(1000) } catch (_: InterruptedException) {}
+        }
+        captureWorker = null
+        asrWorker?.let { t ->
             try { t.join(2500) } catch (_: InterruptedException) {}
         }
-        worker = null
+        asrWorker = null
     }
 
     private fun applyEvents(
