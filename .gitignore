@@ -10,3 +10,7 @@ app/app/src/main/assets/ar.tzf
 app/app/src/main/assets/ar.tzf.gz
 app/app/src/main/assets/silero_vad.onnx
 app/app/src/main/assets/silero_vad.onnx.gz
+native/target/
+native/vendor/
+app/app/src/main/jniLibs/
+.impeccable/mocks/

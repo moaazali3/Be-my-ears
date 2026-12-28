@@ -1,0 +1,53 @@
+package eg.bemyears.data
+
+import android.content.Context
+
+data class AppSettings(
+    val fontSizeSp: Float = 26f,
+    val themeMode: String = THEME_SYSTEM,
+    val contextHint: String = ""
+) {
+    companion object {
+        const val THEME_SYSTEM = "system"
+        const val THEME_LIGHT = "light"
+        const val THEME_DARK = "dark"
+    }
+}
+
+object AppPrefs {
+    private const val PREFS_NAME = "settings"
+    private const val KEY_FONT_SIZE = "font_size_sp"
+    private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_CONTEXT_HINT = "context_hint"
+
+    fun load(ctx: Context): AppSettings {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return AppSettings(
+            fontSizeSp = prefs.getFloat(KEY_FONT_SIZE, 26f).coerceIn(18f, 36f),
+            themeMode = prefs.getString(KEY_THEME_MODE, AppSettings.THEME_SYSTEM)
+                ?: AppSettings.THEME_SYSTEM,
+            contextHint = prefs.getString(KEY_CONTEXT_HINT, "") ?: ""
+        )
+    }
+
+    fun saveFontSize(ctx: Context, sp: Float) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_FONT_SIZE, sp.coerceIn(18f, 36f))
+            .apply()
+    }
+
+    fun saveThemeMode(ctx: Context, mode: String) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME_MODE, mode)
+            .apply()
+    }
+
+    fun saveContextHint(ctx: Context, hint: String) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CONTEXT_HINT, hint)
+            .apply()
+    }
+}

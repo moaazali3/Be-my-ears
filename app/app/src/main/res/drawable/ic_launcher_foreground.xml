@@ -1,4 +1,57 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-  <path android:fillColor="#FFFFFF" android:pathData="M54,22 a24,24 0,1 0,0.1 0 M54,30 a16,16 0,1 1,-0.1 0 M54,38 a8,8 0,1 0,0.1 0 M50,62 h8 v14 a6,6 0,0 1,-12 0 h-6 a10,10 0,0 0,10,10 z"/>
-  <path android:fillColor="#FFC24B" android:pathData="M54,46 a8,8 0,1 0,0.1 0 z"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Braun Acoustic Instrument mark: concentric acoustic arcs -> horizontal reading bars + one signal-orange dot -->
+    <!-- Outer, middle, inner quarter-circle acoustic arcs (top-left quadrant) -->
+    <path
+        android:pathData="M52,30 A22,22 0 0,0 30,52"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M52,37 A15,15 0 0,0 37,52"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M52,44 A8,8 0 0,0 44,52"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Clean horizontal reading bars (bottom-right quadrant) -->
+    <path
+        android:pathData="M52,55 H72"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M52,62 H76"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M52,69 H74"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M52,76 H66"
+        android:strokeColor="#F5F4F0"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+
+    <!-- Signature signal-orange live dot (top-right quadrant) -->
+    <path
+        android:fillColor="#E65100"
+        android:pathData="M67,38 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
 </vector>
