@@ -27,6 +27,7 @@ import eg.bemyears.MainActivity
 import eg.bemyears.data.AppPrefs
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.engine.LiveSession
+import eg.bemyears.engine.NativeDiarizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -205,8 +206,12 @@ class OverlayCaptionService : Service() {
         worker = thread(name = "overlay-caption-audio") {
             var recorder: AudioRecord? = null
             var session: LiveSession? = null
-            val committed = ArrayList<String>()
+            var diarizer: NativeDiarizer? = null
+            val ring = FloatRingBuffer(SAMPLE_RATE * 10)
+            val diarizeEnabled = AppPrefs.load(applicationContext).diarizationEnabled
+            val committed = ArrayList<CaptionTurn>()
             var partial = ""
+            var lastCaptionUpdateMs = 0L
 
             try {
                 AsrEngine.ensure(applicationContext)
@@ -229,6 +234,10 @@ class OverlayCaptionService : Service() {
                     lowCpu = true,
                     contextHint = contextHint
                 ) ?: throw IllegalStateException("تعذّر بدء جلسة الترجمة العائمة")
+
+                if (diarizeEnabled) {
+                    diarizer = AsrEngine.createDiarizer(maxSpeakers = 4, threshold = 0.80f)
+                }
 
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE,
@@ -287,10 +296,19 @@ class OverlayCaptionService : Service() {
                     val level = ((rms - 0.004f) / 0.14f).coerceIn(0f, 1f)
 
                     val chunk = if (read == CHUNK_SAMPLES) floatBuf else floatBuf.copyOf(read)
+                    ring.push(chunk)
                     val json = session.push(chunk)
-                    val changed = applyEvents(json, committed) { newPartial -> partial = newPartial }
+                    val now = System.currentTimeMillis()
+                    if (lastCaptionUpdateMs > 0L && now - lastCaptionUpdateMs > STALE_CLEAR_MS && json != "[]") {
+                        committed.clear()
+                        partial = ""
+                    }
+                    val changed = applyEvents(json, committed, ring, diarizer) { newPartial -> partial = newPartial }
+                    if (changed) {
+                        lastCaptionUpdateMs = now
+                    }
                     if (changed || level > 0.05f || partial.isNotEmpty()) {
-                        val snapshotLines = committed.takeLast(3)
+                        val snapshotLines = formatOverlayLines(committed.takeLast(2))
                         val snapshotPartial = partial
                         mainHandler.post {
                             overlay?.updateCaption(snapshotLines, snapshotPartial, level)
@@ -311,6 +329,7 @@ class OverlayCaptionService : Service() {
                 try { recorder?.stop() } catch (_: Throwable) {}
                 try { recorder?.release() } catch (_: Throwable) {}
                 try { session?.close() } catch (_: Throwable) {}
+                try { diarizer?.close() } catch (_: Throwable) {}
                 try {
                     mediaProjection?.unregisterCallback(projectionCallback)
                     mediaProjection?.stop()
@@ -343,9 +362,25 @@ class OverlayCaptionService : Service() {
         _state.update { it.copy(isRunning = false) }
     }
 
+    private fun formatOverlayLines(turns: List<CaptionTurn>): List<String> {
+        val multi = turns.map { it.speakerId }.filter { it > 0 }.toSet().size > 1
+        if (!multi) return turns.map { it.text }
+        var lastSpk = -1
+        return turns.map { t ->
+            if (t.speakerId > 0 && t.speakerId != lastSpk) {
+                lastSpk = t.speakerId
+                "م${t.speakerId}: ${t.text}"
+            } else {
+                t.text
+            }
+        }
+    }
+
     private fun applyEvents(
         json: String,
-        committed: MutableList<String>,
+        committed: MutableList<CaptionTurn>,
+        ring: FloatRingBuffer,
+        diarizer: NativeDiarizer?,
         onPartial: (String) -> Unit
     ): Boolean {
         val arr = try {
@@ -358,9 +393,19 @@ class OverlayCaptionService : Service() {
             val ev = arr.optJSONObject(i) ?: continue
             when (ev.optString("type")) {
                 "commit" -> {
-                    val text = joinWords(ev.optJSONArray("words"))
+                    val wordsArr = ev.optJSONArray("words")
+                    val text = joinWords(wordsArr)
                     if (text.isNotEmpty()) {
-                        committed.add(text)
+                        val spk = if (diarizer != null) {
+                            val firstStart = wordsArr?.optJSONObject(0)?.optDouble("start", 0.0) ?: 0.0
+                            val lastEnd = wordsArr?.optJSONObject((wordsArr.length() - 1).coerceAtLeast(0))
+                                ?.optDouble("end", firstStart) ?: firstStart
+                            val durSamples = ((lastEnd - firstStart).coerceIn(0.8, 9.0) * SAMPLE_RATE).toInt()
+                            diarizer.identify(ring.tail(durSamples))
+                        } else {
+                            0
+                        }
+                        committed.add(CaptionTurn(text = text, speakerId = spk))
                         if (committed.size > 12) committed.removeAt(0)
                         onPartial("")
                         changed = true
@@ -370,7 +415,10 @@ class OverlayCaptionService : Service() {
                     val text = joinWords(ev.optJSONArray("words"))
                     if (text.isNotEmpty()) {
                         committed.clear()
-                        committed.addAll(text.split('\n').map { it.trim() }.filter { it.isNotEmpty() })
+                        committed.addAll(
+                            text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                                .map { CaptionTurn(text = it, speakerId = 0) }
+                        )
                         onPartial("")
                         changed = true
                     }
@@ -412,6 +460,7 @@ class OverlayCaptionService : Service() {
         private const val NOTIFICATION_ID = 1002
         private const val SAMPLE_RATE = 16_000
         private const val CHUNK_SAMPLES = 5_120 // 320 ms @ 16 kHz
+        private const val STALE_CLEAR_MS = 5_000L
 
         const val SOURCE_MEDIA = "media"
         const val SOURCE_MIC = "mic"

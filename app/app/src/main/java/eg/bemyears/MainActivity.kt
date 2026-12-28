@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                 if (granted) {
                     requestNotifIfNeeded()
                     if (overlayState.isRunning) OverlayCaptionService.stop(this)
-                    LiveCaptionService.start(this, settings.contextHint)
+                    LiveCaptionService.start(this, settings.contextHint, settings.diarizationEnabled)
                 } else {
                     scope.launch {
                         snackbarHostState.showSnackbar("محتاجين إذن المايكروفون عشان الاستماع المباشر يشتغل")
@@ -445,7 +445,8 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                                 }
                                                 LiveCaptionService.start(
                                                     this@MainActivity,
-                                                    settings.contextHint
+                                                    settings.contextHint,
+                                                    settings.diarizationEnabled
                                                 )
                                             } else {
                                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -515,6 +516,10 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                     onOverlayOpacityChange = { opacity ->
                                         settings = settings.copy(overlayOpacity = opacity)
                                         AppPrefs.saveOverlayOpacity(this@MainActivity, opacity)
+                                    },
+                                    onDiarizationChange = { enabled ->
+                                        settings = settings.copy(diarizationEnabled = enabled)
+                                        AppPrefs.saveDiarizationEnabled(this@MainActivity, enabled)
                                     }
                                 )
                             }
@@ -597,7 +602,8 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                 }
                 AsrEngine.transcribeFile(
                     pcm = pcm,
-                    contextHint = contextHint.takeIf { it.isNotBlank() }
+                    contextHint = contextHint.takeIf { it.isNotBlank() },
+                    diarize = AppPrefs.load(this).diarizationEnabled
                 )
             } catch (e: Exception) {
                 runOnUiThread {

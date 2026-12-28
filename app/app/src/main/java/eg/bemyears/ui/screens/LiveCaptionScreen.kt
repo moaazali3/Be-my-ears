@@ -65,7 +65,7 @@ fun LiveCaptionScreen(
     val braun = LocalBraun.current
     val listState = rememberLazyListState()
 
-    val itemCount = state.committedLines.size + if (state.partialText.isNotBlank()) 1 else 0
+    val itemCount = state.committedTurns.size + if (state.partialText.isNotBlank()) 1 else 0
     LaunchedEffect(itemCount, state.partialText) {
         if (itemCount > 0) {
             listState.animateScrollToItem(itemCount - 1)
@@ -200,9 +200,37 @@ fun LiveCaptionScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp)
                 ) {
-                    itemsIndexed(state.committedLines) { idx, line ->
+                    val hasMultipleSpeakers =
+                        state.committedTurns.map { it.speakerId }.filter { it > 0 }.toSet().size > 1
+                    itemsIndexed(state.committedTurns) { idx, turn ->
+                        val prevSpk = if (idx > 0) state.committedTurns[idx - 1].speakerId else -1
+                        if (hasMultipleSpeakers && turn.speakerId > 0 && turn.speakerId != prevSpk) {
+                            val dotColor = when (turn.speakerId) {
+                                1 -> braun.ink
+                                2 -> braun.signalOrange
+                                3 -> androidx.compose.ui.graphics.Color(0xFF3E6259)
+                                else -> androidx.compose.ui.graphics.Color(0xFF8C6D3F)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "المتحدث ${turn.speakerId}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = braun.mutedInk
+                                )
+                            }
+                        }
                         Text(
-                            text = line,
+                            text = turn.text,
                             fontFamily = IbmPlexArabic,
                             fontWeight = FontWeight.Normal,
                             fontSize = fontSizeSp.sp,
@@ -210,7 +238,7 @@ fun LiveCaptionScreen(
                             color = braun.ink,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (idx < state.committedLines.lastIndex || state.partialText.isNotBlank()) {
+                        if (idx < state.committedTurns.lastIndex || state.partialText.isNotBlank()) {
                             HorizontalDivider(
                                 thickness = 1.dp,
                                 color = braun.hairline,

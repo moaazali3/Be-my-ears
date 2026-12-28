@@ -37,7 +37,8 @@ fun SettingsScreen(
     onFontSizeChange: (Float) -> Unit,
     onThemeModeChange: (String) -> Unit,
     onContextHintChange: (String) -> Unit,
-    onOverlayOpacityChange: (Float) -> Unit
+    onOverlayOpacityChange: (Float) -> Unit,
+    onDiarizationChange: (Boolean) -> Unit
 ) {
     val braun = LocalBraun.current
 
@@ -225,9 +226,44 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider(thickness = 1.dp, color = braun.hairline)
+            Spacer(Modifier.height(20.dp))
+
+            // Speaker Diarization switch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "تقسيم المتحدثين (1 / 2)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = braun.ink
+                    )
+                    Text(
+                        text = "يفرّق بين الأصوات في الاستماع المباشر والفويس نوتس أوفلاين",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = braun.mutedInk
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = settings.diarizationEnabled,
+                    onCheckedChange = onDiarizationChange,
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = braun.primaryBtnFg,
+                        checkedTrackColor = braun.signalOrange,
+                        uncheckedThumbColor = braun.mutedInk,
+                        uncheckedTrackColor = braun.surface,
+                        uncheckedBorderColor = braun.hairline
+                    )
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider(thickness = 1.dp, color = braun.hairline)
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Be My Ears 0.5.0 • أوفلاين بالكامل • GPL-3.0",
+                text = "Be My Ears 0.6.0 • أوفلاين بالكامل • GPL-3.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = braun.mutedInk
             )

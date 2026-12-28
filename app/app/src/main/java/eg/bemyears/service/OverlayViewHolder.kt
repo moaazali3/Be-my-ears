@@ -8,13 +8,13 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import eg.bemyears.R
@@ -37,6 +37,7 @@ class OverlayViewHolder(
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var rootView: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var captionScroll: ScrollView? = null
     private var captionView: TextView? = null
     private var meterBars: List<View> = emptyList()
     private var collapseBtn: TextView? = null
@@ -158,25 +159,35 @@ class OverlayViewHolder(
 
         card.addView(header)
 
-        // Caption body
+        // Caption body inside a bounded ScrollView so the newest words always stay visible
         val overlaySp = fontSizeSp.coerceIn(16f, 24f)
         val caption = TextView(context).apply {
             text = "مستني الصوت…"
             textSize = overlaySp
             setTextColor(inkPartial)
             typeface = regularTypeface ?: Typeface.DEFAULT
-            maxLines = 4
-            ellipsize = TextUtils.TruncateAt.START
             setLineSpacing(0f, 1.4f)
             gravity = Gravity.START
-            setPadding(0, dp(6), 0, dp(2))
+            setPadding(0, dp(4), 0, dp(2))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(112)
+            ).apply {
+                topMargin = dp(4)
+            }
+            addView(caption)
+        }
+        captionScroll = scroll
         captionView = caption
-        card.addView(caption)
+        card.addView(scroll)
 
         val lp = WindowManager.LayoutParams(
             cardW,
@@ -235,8 +246,24 @@ class OverlayViewHolder(
 
     private fun toggleCollapsed() {
         collapsed = !collapsed
-        captionView?.visibility = if (collapsed) View.GONE else View.VISIBLE
+        captionScroll?.visibility = if (collapsed) View.GONE else View.VISIBLE
         collapseBtn?.text = if (collapsed) "+" else "−"
+    }
+
+    /**
+     * Keeps only the newest tail window (~160 chars, cut cleanly on word boundaries)
+     * prioritizing [partialText] so old captions roll off automatically.
+     */
+    private fun trimTailWords(text: String, maxChars: Int): String {
+        val cleaned = text.trim()
+        if (cleaned.length <= maxChars || maxChars <= 0) return cleaned
+        val start = cleaned.length - maxChars
+        val nextSpace = cleaned.indexOf(' ', start)
+        return if (nextSpace in start until cleaned.length - 1) {
+            cleaned.substring(nextSpace + 1).trim()
+        } else {
+            cleaned.substring(start).trim()
+        }
     }
 
     fun updateCaption(committedLines: List<String>, partialText: String, level: Float) {
@@ -256,18 +283,29 @@ class OverlayViewHolder(
         }
 
         val tv = captionView ?: return
-        if (committedLines.isEmpty() && partialText.isBlank()) {
+        val trimmedPartial = trimTailWords(partialText, MAX_OVERLAY_CHARS)
+        val joinedCommitted = committedLines.joinToString("\n").trim()
+
+        if (joinedCommitted.isEmpty() && trimmedPartial.isEmpty()) {
             tv.text = "مستني الصوت…"
             tv.setTextColor(inkPartial)
             return
         }
 
+        // Budget remaining characters for committed text so newest partial always fits
+        val committedBudget = (MAX_OVERLAY_CHARS - trimmedPartial.length - 1).coerceAtLeast(0)
+        val visibleCommitted = if (trimmedPartial.isEmpty()) {
+            trimTailWords(joinedCommitted, MAX_OVERLAY_CHARS)
+        } else if (committedBudget >= 12) {
+            trimTailWords(joinedCommitted, committedBudget)
+        } else {
+            ""
+        }
+
         val ssb = SpannableStringBuilder()
-        val recent = committedLines.takeLast(3)
-        recent.forEachIndexed { idx, line ->
-            if (idx > 0) ssb.append('\n')
+        if (visibleCommitted.isNotEmpty()) {
             val start = ssb.length
-            ssb.append(line)
+            ssb.append(visibleCommitted)
             ssb.setSpan(
                 ForegroundColorSpan(inkPrimary),
                 start,
@@ -275,10 +313,10 @@ class OverlayViewHolder(
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }
-        if (partialText.isNotBlank()) {
+        if (trimmedPartial.isNotEmpty()) {
             if (ssb.isNotEmpty()) ssb.append('\n')
             val start = ssb.length
-            ssb.append(partialText)
+            ssb.append(trimmedPartial)
             ssb.setSpan(
                 ForegroundColorSpan(inkPartial),
                 start,
@@ -287,12 +325,14 @@ class OverlayViewHolder(
             )
         }
         tv.text = ssb
+        captionScroll?.post { captionScroll?.fullScroll(View.FOCUS_DOWN) }
     }
 
     fun detach() {
         val view = rootView ?: return
         rootView = null
         params = null
+        captionScroll = null
         captionView = null
         meterBars = emptyList()
         collapseBtn = null
@@ -304,5 +344,6 @@ class OverlayViewHolder(
 
     companion object {
         private const val METER_COUNT = 10
+        private const val MAX_OVERLAY_CHARS = 160
     }
 }

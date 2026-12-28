@@ -19,6 +19,7 @@ import androidx.core.app.ServiceCompat
 import eg.bemyears.MainActivity
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.engine.LiveSession
+import eg.bemyears.engine.NativeDiarizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,20 +29,31 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.sqrt
 
+data class CaptionTurn(
+    val text: String,
+    val speakerId: Int = 0
+)
+
 data class LiveCaptionState(
     val isListening: Boolean = false,
     val isPreparing: Boolean = false,
     val amplitudes: List<Float> = List(METER_BARS) { 0f },
-    val committedLines: List<String> = emptyList(),
+    val committedTurns: List<CaptionTurn> = emptyList(),
     val partialText: String = "",
     val error: String? = null
 ) {
-    val hasText: Boolean get() = committedLines.isNotEmpty() || partialText.isNotBlank()
+    val hasText: Boolean get() = committedTurns.isNotEmpty() || partialText.isNotBlank()
 
     fun fullText(): String = buildString {
-        committedLines.forEachIndexed { idx, line ->
+        var lastSpk = -1
+        val multiSpeaker = committedTurns.map { it.speakerId }.filter { it > 0 }.toSet().size > 1
+        committedTurns.forEachIndexed { idx, turn ->
             if (idx > 0) append('\n')
-            append(line)
+            if (multiSpeaker && turn.speakerId > 0 && turn.speakerId != lastSpk) {
+                append("المتحدث ").append(turn.speakerId).append(": ")
+                lastSpk = turn.speakerId
+            }
+            append(turn.text)
         }
         if (partialText.isNotBlank()) {
             if (isNotEmpty()) append('\n')
@@ -54,10 +66,31 @@ data class LiveCaptionState(
     }
 }
 
-/**
- * Foreground service that captures live 16 kHz mono microphone audio via [AudioRecord]
- * and streams it directly into the native TinyASR [LiveSession].
- */
+internal class FloatRingBuffer(private val capacity: Int) {
+    private val data = FloatArray(capacity)
+    private var writePos = 0
+    private var size = 0
+
+    fun push(chunk: FloatArray) {
+        for (sample in chunk) {
+            data[writePos] = sample
+            writePos = (writePos + 1) % capacity
+            if (size < capacity) size++
+        }
+    }
+
+    fun tail(n: Int): FloatArray {
+        val count = n.coerceIn(0, size)
+        val out = FloatArray(count)
+        var readPos = (writePos - count + capacity) % capacity
+        for (i in 0 until count) {
+            out[i] = data[readPos]
+            readPos = (readPos + 1) % capacity
+        }
+        return out
+    }
+}
+
 class LiveCaptionService : Service() {
 
     private val running = AtomicBoolean(false)
@@ -79,8 +112,9 @@ class LiveCaptionService : Service() {
             }
             ACTION_START, null -> {
                 val hint = intent?.getStringExtra(EXTRA_CONTEXT_HINT)?.takeIf { it.isNotBlank() }
+                val diarize = intent?.getBooleanExtra(EXTRA_DIARIZE, true) ?: true
                 startForegroundWithNotification()
-                startCapture(hint)
+                startCapture(hint, diarize)
             }
         }
         return START_NOT_STICKY
@@ -146,7 +180,7 @@ class LiveCaptionService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun startCapture(contextHint: String?) {
+    private fun startCapture(contextHint: String?, diarize: Boolean) {
         if (!running.compareAndSet(false, true)) return
 
         _state.update {
@@ -160,9 +194,11 @@ class LiveCaptionService : Service() {
         worker = thread(name = "live-caption-audio") {
             var recorder: AudioRecord? = null
             var session: LiveSession? = null
+            var diarizer: NativeDiarizer? = null
+            val ring = FloatRingBuffer(SAMPLE_RATE * 12)
+
             try {
                 AsrEngine.ensure(applicationContext)
-                // Wait up to ~20s for model initialization on cold start.
                 var waited = 0
                 while (running.get() && !AsrEngine.ready && waited < 200) {
                     if (AsrEngine.initError != null) {
@@ -184,6 +220,10 @@ class LiveCaptionService : Service() {
                     lowCpu = false,
                     contextHint = contextHint
                 ) ?: throw IllegalStateException("تعذّر بدء جلسة الاستماع المباشر")
+
+                if (diarize) {
+                    diarizer = AsrEngine.createDiarizer(maxSpeakers = 4, threshold = 0.80f)
+                }
 
                 val minBuf = AudioRecord.getMinBufferSize(
                     SAMPLE_RATE,
@@ -217,17 +257,16 @@ class LiveCaptionService : Service() {
                         sq += v * v
                     }
                     val rms = sqrt(sq / read).toFloat()
-                    // Map speech RMS (~0.005..0.18) smoothly to 0..1 for the visual meter.
                     val level = ((rms - 0.004f) / 0.14f).coerceIn(0f, 1f)
 
                     val chunk = if (read == CHUNK_SAMPLES) floatBuf else floatBuf.copyOf(read)
+                    ring.push(chunk)
                     val eventsJson = session.push(chunk)
-                    applyEvents(eventsJson, level)
+                    applyEvents(eventsJson, level, ring, diarizer)
                 }
 
-                // Flush trailing words cleanly on stop.
                 val finalJson = session.finish()
-                applyEvents(finalJson, 0f)
+                applyEvents(finalJson, 0f, ring, diarizer)
             } catch (e: Throwable) {
                 if (running.get()) {
                     _state.update {
@@ -243,6 +282,7 @@ class LiveCaptionService : Service() {
                 try { recorder?.stop() } catch (_: Throwable) {}
                 try { recorder?.release() } catch (_: Throwable) {}
                 try { session?.close() } catch (_: Throwable) {}
+                try { diarizer?.close() } catch (_: Throwable) {}
                 _state.update {
                     it.copy(
                         isListening = false,
@@ -263,29 +303,42 @@ class LiveCaptionService : Service() {
         worker = null
     }
 
-    private fun applyEvents(json: String, level: Float) {
+    private fun applyEvents(
+        json: String,
+        level: Float,
+        ring: FloatRingBuffer,
+        diarizer: NativeDiarizer?
+    ) {
         val arr = try {
             JSONArray(json)
         } catch (_: Exception) {
             JSONArray()
         }
-        var newCommits = emptyList<String>()
-        var replaceAll: List<String>? = null
+        var newCommits = emptyList<CaptionTurn>()
+        var replaceAll: List<CaptionTurn>? = null
         var newPartial: String? = null
 
         for (i in 0 until arr.length()) {
             val ev = arr.optJSONObject(i) ?: continue
             when (ev.optString("type")) {
                 "commit" -> {
-                    val text = joinWords(ev.optJSONArray("words"))
+                    val wordsArr = ev.optJSONArray("words")
+                    val text = joinWords(wordsArr)
                     if (text.isNotEmpty()) {
-                        newCommits = newCommits + text
+                        val spk = if (diarizer != null) {
+                            val durSamples = estimateCommitSamples(wordsArr)
+                            diarizer.identify(ring.tail(durSamples))
+                        } else {
+                            0
+                        }
+                        newCommits = newCommits + CaptionTurn(text = text, speakerId = spk)
                     }
                 }
                 "replace" -> {
                     val text = joinWords(ev.optJSONArray("words"))
                     if (text.isNotEmpty()) {
-                        replaceAll = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                        val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                        replaceAll = lines.map { CaptionTurn(text = it, speakerId = 0) }
                     }
                 }
                 "partial" -> {
@@ -301,17 +354,25 @@ class LiveCaptionService : Service() {
 
         _state.update { cur ->
             val shifted = cur.amplitudes.drop(1) + level
-            val lines = when {
+            val turns = when {
                 replaceAll != null -> replaceAll!!
-                newCommits.isNotEmpty() -> cur.committedLines + newCommits
-                else -> cur.committedLines
+                newCommits.isNotEmpty() -> cur.committedTurns + newCommits
+                else -> cur.committedTurns
             }
             cur.copy(
                 amplitudes = shifted,
-                committedLines = lines,
+                committedTurns = turns,
                 partialText = newPartial ?: if (newCommits.isNotEmpty()) "" else cur.partialText
             )
         }
+    }
+
+    private fun estimateCommitSamples(words: JSONArray?): Int {
+        if (words == null || words.length() == 0) return SAMPLE_RATE * 2
+        val firstStart = words.optJSONObject(0)?.optDouble("start", 0.0) ?: 0.0
+        val lastEnd = words.optJSONObject(words.length() - 1)?.optDouble("end", firstStart) ?: firstStart
+        val durSec = (lastEnd - firstStart).coerceIn(0.8, 10.0)
+        return (durSec * SAMPLE_RATE).toInt()
     }
 
     private fun joinWords(words: JSONArray?): String {
@@ -340,14 +401,16 @@ class LiveCaptionService : Service() {
         const val ACTION_START = "eg.bemyears.action.START_LIVE"
         const val ACTION_STOP = "eg.bemyears.action.STOP_LIVE"
         const val EXTRA_CONTEXT_HINT = "context_hint"
+        const val EXTRA_DIARIZE = "diarize"
 
         private val _state = MutableStateFlow(LiveCaptionState())
         val state: StateFlow<LiveCaptionState> = _state.asStateFlow()
 
-        fun start(ctx: Context, contextHint: String) {
+        fun start(ctx: Context, contextHint: String, diarize: Boolean = true) {
             val intent = Intent(ctx, LiveCaptionService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_CONTEXT_HINT, contextHint)
+                putExtra(EXTRA_DIARIZE, diarize)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(intent)
@@ -364,7 +427,7 @@ class LiveCaptionService : Service() {
 
         fun clear() {
             _state.update {
-                it.copy(committedLines = emptyList(), partialText = "", error = null)
+                it.copy(committedTurns = emptyList(), partialText = "", error = null)
             }
         }
     }

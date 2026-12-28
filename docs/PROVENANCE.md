@@ -2,17 +2,18 @@
 
 | File | Source | Licence |
 |---|---|---|
-| `tinyasr.wasm` | github.com/dkaraush/tinyasr `web/tinyasr.wasm` | GPL-3.0-or-later |
+| `tinyasr` (Rust crate, sparse-checkout) | github.com/dkaraush/tinyasr (`src/`, `include/`) | GPL-3.0-or-later |
 | `silero_vad.onnx.gz` | github.com/dkaraush/tinyasr `models/` | GPL-3.0-or-later (repo) |
 | `ar.tzf.gz` | huggingface.co/TelegramMessenger/TinyASR `models/ar.tzf.gz` | GPL-3.0 |
+| `IBM Plex Sans Arabic` (`.ttf`) | github.com/google/fonts `ofl/ibmplexsansarabic` | SIL Open Font License 1.1 |
 
-Binaries are not committed to git; `models/fetch-models.sh` downloads them at
-build time and CI bundles them into the APK. We build/use upstream releases —
-nothing is extracted from Telegram's app.
+Large binaries and upstream vendor checkouts are not committed to git;
+`models/fetch-models.sh` downloads the model assets at build time and CI builds
+`libbemyears_jni.so` via `cargo-ndk` (`arm64-v8a`). We build/use upstream
+releases — nothing is extracted from Telegram's app.
 
-## Route decision (v1)
-Native JNI via cargo-ndk over TinyASR's C API is the target (best low-end
-performance), but needs a Rust toolchain + NDK build of upstream. v1 ships the
-official WASM build in a WebView — same library, same `ar-EG` dialect code,
-proven in the desktop PoC (`tools/`) on real WhatsApp voice notes.
-TODO(v2): native JNI, arm64-v8a first.
+## Route History
+- **v0.1–v0.2:** Official TinyASR WASM build in a WebView (`ar-EG`, `beam=4`).
+- **v0.3–v0.6:** Native Rust JNI via `cargo-ndk` (`arm64-v8a`) with multi-threaded
+  SIMD, live streaming `Session` API, `set_context` biasing, and lightweight
+  offline acoustic speaker diarization (`native/src/diarize.rs`).

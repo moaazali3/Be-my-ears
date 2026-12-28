@@ -7,8 +7,11 @@
 //!   `nativeFree` on their parent `modelPtr`.
 //! - A single `filePtr` or `sessionPtr` is NOT thread-safe; serialize calls per handle.
 
+mod diarize;
+
+use diarize::Diarizer;
 use jni::objects::{JClass, JFloatArray, JString};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_TRUE};
+use jni::sys::{jboolean, jfloat, jint, jlong, jstring, JNI_TRUE};
 use jni::JNIEnv;
 use std::fmt::Write as _;
 use tinyasr::{Event, Models, Options, Session, Transcription, Word};
@@ -396,6 +399,146 @@ pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeSessionFree(
     if session_ptr != 0 {
         unsafe {
             drop(Box::from_raw(session_ptr as *mut Session<'static>));
+        }
+    }
+}
+
+fn pieces_to_json(pieces: &[Vec<Word>]) -> String {
+    let mut out = String::from("[");
+    let mut first = true;
+    for piece in pieces {
+        if piece.is_empty() {
+            continue;
+        }
+        let text = format_words_text(piece);
+        if text.trim().is_empty() {
+            continue;
+        }
+        let start = piece.first().map(|w| w.start).unwrap_or(0.0);
+        let end = piece.last().map(|w| w.end).unwrap_or(start);
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push_str("{\"text\":\"");
+        json_escape(&mut out, &text);
+        let _ = write!(out, "\",\"start\":{:.3},\"end\":{:.3}}}", start, end);
+    }
+    out.push(']');
+    out
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeFilePushSegments(
+    mut env: JNIEnv,
+    _class: JClass,
+    file_ptr: jlong,
+    pcm: JFloatArray,
+) -> jstring {
+    if file_ptr == 0 {
+        return env
+            .new_string("[]")
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut());
+    }
+    let samples = match read_f32_array(&env, &pcm) {
+        Ok(v) => v,
+        Err(e) => {
+            throw_runtime(&mut env, &e);
+            return empty_jstring(&mut env);
+        }
+    };
+    let tx = unsafe { &mut *(file_ptr as *mut Transcription<'static>) };
+    tx.push(&samples);
+
+    let mut pieces = Vec::new();
+    while let Some(piece) = tx.next() {
+        pieces.push(piece);
+    }
+    let json = pieces_to_json(&pieces);
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeFileFinishSegments(
+    env: JNIEnv,
+    _class: JClass,
+    file_ptr: jlong,
+) -> jstring {
+    if file_ptr == 0 {
+        return env
+            .new_string("[]")
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut());
+    }
+    let tx = unsafe { &mut *(file_ptr as *mut Transcription<'static>) };
+    tx.finish();
+
+    let mut pieces = Vec::new();
+    while let Some(piece) = tx.next() {
+        pieces.push(piece);
+    }
+    let json = pieces_to_json(&pieces);
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeDiarizerNew(
+    _env: JNIEnv,
+    _class: JClass,
+    max_speakers: jint,
+    threshold: jfloat,
+) -> jlong {
+    let d = Diarizer::new(max_speakers.max(2) as usize, threshold);
+    Box::into_raw(Box::new(d)) as jlong
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeDiarizerIdentify(
+    mut env: JNIEnv,
+    _class: JClass,
+    diarizer_ptr: jlong,
+    pcm: JFloatArray,
+) -> jint {
+    if diarizer_ptr == 0 {
+        return 1;
+    }
+    let samples = match read_f32_array(&env, &pcm) {
+        Ok(v) => v,
+        Err(e) => {
+            throw_runtime(&mut env, &e);
+            return 1;
+        }
+    };
+    let d = unsafe { &mut *(diarizer_ptr as *mut Diarizer) };
+    d.identify(&samples) as jint
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeDiarizerReset(
+    _env: JNIEnv,
+    _class: JClass,
+    diarizer_ptr: jlong,
+) {
+    if diarizer_ptr != 0 {
+        let d = unsafe { &mut *(diarizer_ptr as *mut Diarizer) };
+        d.reset();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_eg_bemyears_engine_NativeTinyAsr_nativeDiarizerFree(
+    _env: JNIEnv,
+    _class: JClass,
+    diarizer_ptr: jlong,
+) {
+    if diarizer_ptr != 0 {
+        unsafe {
+            drop(Box::from_raw(diarizer_ptr as *mut Diarizer));
         }
     }
 }
