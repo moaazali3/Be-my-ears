@@ -5,7 +5,8 @@ import android.content.Context
 data class AppSettings(
     val fontSizeSp: Float = 26f,
     val themeMode: String = THEME_SYSTEM,
-    val contextHint: String = ""
+    val contextHint: String = "",
+    val overlayOpacity: Float = 0.90f
 ) {
     companion object {
         const val THEME_SYSTEM = "system"
@@ -19,6 +20,7 @@ object AppPrefs {
     private const val KEY_FONT_SIZE = "font_size_sp"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_CONTEXT_HINT = "context_hint"
+    private const val KEY_OVERLAY_OPACITY = "overlay_opacity"
 
     fun load(ctx: Context): AppSettings {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -26,7 +28,8 @@ object AppPrefs {
             fontSizeSp = prefs.getFloat(KEY_FONT_SIZE, 26f).coerceIn(18f, 36f),
             themeMode = prefs.getString(KEY_THEME_MODE, AppSettings.THEME_SYSTEM)
                 ?: AppSettings.THEME_SYSTEM,
-            contextHint = prefs.getString(KEY_CONTEXT_HINT, "") ?: ""
+            contextHint = prefs.getString(KEY_CONTEXT_HINT, "") ?: "",
+            overlayOpacity = prefs.getFloat(KEY_OVERLAY_OPACITY, 0.90f).coerceIn(0.60f, 1.0f)
         )
     }
 
@@ -48,6 +51,13 @@ object AppPrefs {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_CONTEXT_HINT, hint)
+            .apply()
+    }
+
+    fun saveOverlayOpacity(ctx: Context, opacity: Float) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_OVERLAY_OPACITY, opacity.coerceIn(0.60f, 1.0f))
             .apply()
     }
 }

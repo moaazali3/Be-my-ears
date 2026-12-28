@@ -36,7 +36,8 @@ fun SettingsScreen(
     settings: AppSettings,
     onFontSizeChange: (Float) -> Unit,
     onThemeModeChange: (String) -> Unit,
-    onContextHintChange: (String) -> Unit
+    onContextHintChange: (String) -> Unit,
+    onOverlayOpacityChange: (Float) -> Unit
 ) {
     val braun = LocalBraun.current
 
@@ -189,11 +190,44 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider(thickness = 1.dp, color = braun.hairline)
+            Spacer(Modifier.height(20.dp))
+
+            // Overlay opacity slider
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "شفافية الشريط العائم",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = braun.ink
+                )
+                Text(
+                    text = "${(settings.overlayOpacity * 100f).roundToInt()}٪",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = braun.mutedInk
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Slider(
+                value = settings.overlayOpacity,
+                onValueChange = onOverlayOpacityChange,
+                valueRange = 0.60f..1.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = braun.signalOrange,
+                    activeTrackColor = braun.ink,
+                    inactiveTrackColor = braun.hairline
+                )
+            )
+
+            Spacer(Modifier.height(24.dp))
             HorizontalDivider(thickness = 1.dp, color = braun.hairline)
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Be My Ears 0.4.0 • أوفلاين بالكامل • GPL-3.0",
+                text = "Be My Ears 0.5.0 • أوفلاين بالكامل • GPL-3.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = braun.mutedInk
             )

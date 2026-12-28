@@ -3,26 +3,47 @@ package eg.bemyears
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -37,16 +58,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import eg.bemyears.audio.AudioDecoder
 import eg.bemyears.data.AppPrefs
+import eg.bemyears.data.HistoryItem
 import eg.bemyears.data.HistoryStore
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.service.LiveCaptionService
+import eg.bemyears.service.OverlayCaptionService
 import eg.bemyears.ui.screens.LiveCaptionScreen
 import eg.bemyears.ui.screens.SettingsScreen
 import eg.bemyears.ui.screens.VoiceNoteUiState
@@ -63,12 +89,15 @@ private enum class AppTab(val label: String) {
     SETTINGS("الإعدادات")
 }
 
+private enum class PendingOverlayMode { NONE, MEDIA, MIC }
+
+@OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity(), AsrEngine.Listener {
 
     private var selectedTab by mutableStateOf(AppTab.LIVE)
     private var engineReady by mutableStateOf(false)
     private var noteState by mutableStateOf(VoiceNoteUiState())
-    private var historyList by mutableStateOf(emptyList<eg.bemyears.data.HistoryItem>())
+    private var historyList by mutableStateOf(emptyList<HistoryItem>())
     private var pendingUri: Uri? = null
     private var pendingName: String = ""
     private var currentName: String = ""
@@ -90,6 +119,9 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
         setContent {
             var settings by remember { mutableStateOf(AppPrefs.load(this)) }
             val liveState by LiveCaptionService.state.collectAsState()
+            val overlayState by OverlayCaptionService.state.collectAsState()
+            var showOverlaySheet by remember { mutableStateOf(false) }
+            var pendingOverlayMode by remember { mutableStateOf(PendingOverlayMode.NONE) }
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
 
@@ -103,16 +135,114 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                 contract = ActivityResultContracts.RequestPermission()
             ) { /* optional notification permission on Android 13+ */ }
 
+            val projectionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) { res ->
+                val data = res.data
+                if (res.resultCode == RESULT_OK && data != null) {
+                    if (liveState.isListening) LiveCaptionService.stop(this)
+                    OverlayCaptionService.startMedia(this, res.resultCode, data, settings.contextHint)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("الشريط العائم شغّال — افتح TikTok أو YouTube")
+                    }
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("محتاجين موافقة التقاط صوت التطبيقات")
+                    }
+                }
+            }
+
+            val micForOverlayLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    if (liveState.isListening) LiveCaptionService.stop(this)
+                    OverlayCaptionService.startMic(this, settings.contextHint)
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("محتاجين إذن المايكروفون للشريط العائم")
+                    }
+                }
+            }
+
+            fun requestNotifIfNeeded() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+
+            fun launchOverlayMedia() {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("التقاط صوت التطبيقات يحتاج Android 10 فأعلى")
+                    }
+                    return
+                }
+                requestNotifIfNeeded()
+                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projectionLauncher.launch(mpm.createScreenCaptureIntent())
+            }
+
+            fun launchOverlayMic() {
+                requestNotifIfNeeded()
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    if (liveState.isListening) LiveCaptionService.stop(this)
+                    OverlayCaptionService.startMic(this, settings.contextHint)
+                } else {
+                    micForOverlayLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+
+            val overlayPermLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) {
+                val mode = pendingOverlayMode
+                pendingOverlayMode = PendingOverlayMode.NONE
+                if (Settings.canDrawOverlays(this)) {
+                    when (mode) {
+                        PendingOverlayMode.MEDIA -> launchOverlayMedia()
+                        PendingOverlayMode.MIC -> launchOverlayMic()
+                        PendingOverlayMode.NONE -> Unit
+                    }
+                } else if (mode != PendingOverlayMode.NONE) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar("فعّل إذن العرض فوق التطبيقات عشان الشريط العائم يظهر")
+                    }
+                }
+            }
+
+            fun startOverlayWithPermission(mode: PendingOverlayMode) {
+                showOverlaySheet = false
+                if (!Settings.canDrawOverlays(this)) {
+                    pendingOverlayMode = mode
+                    overlayPermLauncher.launch(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                    return
+                }
+                when (mode) {
+                    PendingOverlayMode.MEDIA -> launchOverlayMedia()
+                    PendingOverlayMode.MIC -> launchOverlayMic()
+                    PendingOverlayMode.NONE -> Unit
+                }
+            }
+
             val micLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { granted ->
                 if (granted) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
+                    requestNotifIfNeeded()
+                    if (overlayState.isRunning) OverlayCaptionService.stop(this)
                     LiveCaptionService.start(this, settings.contextHint)
                 } else {
                     scope.launch {
@@ -124,6 +254,131 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
             BeMyEarsTheme(themeMode = settings.themeMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     val braun = LocalBraun.current
+
+                    if (showOverlaySheet) {
+                        ModalBottomSheet(
+                            onDismissRequest = { showOverlaySheet = false },
+                            containerColor = braun.surface,
+                            contentColor = braun.ink
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "الشريط العائم فوق التطبيقات",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = braun.ink
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = if (overlayState.isRunning) {
+                                        val modeText = if (overlayState.sourceMode == OverlayCaptionService.SOURCE_MEDIA) {
+                                            "صوت التطبيقات"
+                                        } else {
+                                            "المايكروفون"
+                                        }
+                                        "شغّال حاليًا ($modeText)"
+                                    } else {
+                                        "اختار مصدر الصوت عشان يظهرلك النص فوق TikTok أو YouTube أو أي تطبيق:"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = braun.mutedInk
+                                )
+                                Spacer(Modifier.height(18.dp))
+
+                                if (overlayState.isRunning) {
+                                    Button(
+                                        onClick = {
+                                            showOverlaySheet = false
+                                            OverlayCaptionService.stop(this@MainActivity)
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = braun.primaryBtnBg,
+                                            contentColor = braun.primaryBtnFg
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(52.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.StopCircle,
+                                            contentDescription = null,
+                                            tint = braun.signalOrange,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            "إيقاف الشريط العائم",
+                                            fontFamily = IbmPlexArabic,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp
+                                        )
+                                    }
+                                } else {
+                                    HorizontalDivider(thickness = 1.dp, color = braun.hairline)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { startOverlayWithPermission(PendingOverlayMode.MEDIA) }
+                                            .padding(vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.PlayCircle,
+                                            contentDescription = null,
+                                            tint = braun.signalOrange,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "صوت التطبيقات (TikTok / YouTube)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = braun.ink
+                                            )
+                                            Text(
+                                                text = "بيترجم صوت الفيديو مباشرة من غير مايك • Android 10+",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = braun.mutedInk
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(thickness = 1.dp, color = braun.hairline)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { startOverlayWithPermission(PendingOverlayMode.MIC) }
+                                            .padding(vertical = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Mic,
+                                            contentDescription = null,
+                                            tint = braun.ink,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "المايكروفون (شريط عائم)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = braun.ink
+                                            )
+                                            Text(
+                                                text = "يسمع الكلام حواليك ويعرضه فوق أي تطبيق",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = braun.mutedInk
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(28.dp))
+                            }
+                        }
+                    }
 
                     Scaffold(
                         containerColor = braun.ground,
@@ -174,6 +429,7 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                 AppTab.LIVE -> LiveCaptionScreen(
                                     state = liveState,
                                     engineReady = engineReady,
+                                    isOverlayRunning = overlayState.isRunning,
                                     fontSizeSp = settings.fontSizeSp,
                                     onToggleListening = {
                                         if (liveState.isListening) {
@@ -184,6 +440,9 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                                 Manifest.permission.RECORD_AUDIO
                                             ) == PackageManager.PERMISSION_GRANTED
                                             if (hasMic) {
+                                                if (overlayState.isRunning) {
+                                                    OverlayCaptionService.stop(this@MainActivity)
+                                                }
                                                 LiveCaptionService.start(
                                                     this@MainActivity,
                                                     settings.contextHint
@@ -204,11 +463,7 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                             }
                                         }
                                     },
-                                    onOverlayClick = {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("الشريط العائم فوق التطبيقات قريبًا في v0.5")
-                                        }
-                                    }
+                                    onOverlayClick = { showOverlaySheet = true }
                                 )
 
                                 AppTab.NOTES -> VoiceNotesScreen(
@@ -256,6 +511,10 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                     onContextHintChange = { hint ->
                                         settings = settings.copy(contextHint = hint)
                                         AppPrefs.saveContextHint(this@MainActivity, hint)
+                                    },
+                                    onOverlayOpacityChange = { opacity ->
+                                        settings = settings.copy(overlayOpacity = opacity)
+                                        AppPrefs.saveOverlayOpacity(this@MainActivity, opacity)
                                     }
                                 )
                             }

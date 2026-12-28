@@ -55,6 +55,7 @@ import eg.bemyears.ui.theme.LocalBraun
 fun LiveCaptionScreen(
     state: LiveCaptionState,
     engineReady: Boolean,
+    isOverlayRunning: Boolean,
     fontSizeSp: Float,
     onToggleListening: () -> Unit,
     onClear: () -> Unit,
@@ -148,7 +149,7 @@ fun LiveCaptionScreen(
                     Icon(
                         imageVector = Icons.Outlined.PictureInPictureAlt,
                         contentDescription = "الشريط العائم",
-                        tint = braun.ink
+                        tint = if (isOverlayRunning) braun.signalOrange else braun.ink
                     )
                 }
             }
