@@ -14,6 +14,26 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
+ * Growable primitive float buffer (~4 bytes/sample instead of ~24 bytes/sample boxed Float).
+ * Prevents OOM and GC stalls when decoding long voice notes on low-RAM phones.
+ */
+private class PrimitiveFloatList(initialCapacity: Int = 1 shl 18) {
+    var data = FloatArray(initialCapacity)
+        private set
+    var size: Int = 0
+        private set
+
+    fun add(v: Float) {
+        if (size == data.size) {
+            data = data.copyOf(data.size + (data.size ushr 1).coerceAtLeast(1024))
+        }
+        data[size++] = v
+    }
+
+    fun isEmpty(): Boolean = size == 0
+}
+
+/**
  * Decodes compressed audio files (ogg/opus/m4a/mp3/wav) into 16 kHz mono float32 PCM
  * in [-1, 1], with gentle loudness normalization, windowed-sinc anti-aliased resampling,
  * and 0.3 s silence padding on both ends for Silero VAD edges.
@@ -47,7 +67,7 @@ object AudioDecoder {
         codec.configure(format, null, null, 0)
         codec.start()
 
-        val samples = ArrayList<Float>(1 shl 18)
+        val samples = PrimitiveFloatList(1 shl 18)
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
@@ -77,22 +97,24 @@ object AudioDecoder {
                     buf.order(ByteOrder.LITTLE_ENDIAN)
                     if (pcmFloat) {
                         val fb = buf.asFloatBuffer()
+                        val rem = fb.remaining()
                         var i = 0
-                        while (i < fb.remaining()) {
+                        while (i < rem) {
                             var sum = 0f
                             for (c in 0 until channels) {
-                                if (i + c < fb.remaining()) sum += fb.get(i + c)
+                                if (i + c < rem) sum += fb.get(i + c)
                             }
                             samples.add(sum / channels)
                             i += channels
                         }
                     } else {
                         val sb = buf.asShortBuffer()
+                        val rem = sb.remaining()
                         var i = 0
-                        while (i < sb.remaining()) {
+                        while (i < rem) {
                             var sum = 0f
                             for (c in 0 until channels) {
-                                if (i + c < sb.remaining()) sum += sb.get(i + c) / 32768f
+                                if (i + c < rem) sum += sb.get(i + c) / 32768f
                             }
                             samples.add(sum / channels)
                             i += channels
@@ -113,16 +135,20 @@ object AudioDecoder {
             try { extractor.release() } catch (_: Throwable) {}
         }
 
-        require(samples.isNotEmpty()) { "empty audio" }
+        require(!samples.isEmpty()) { "empty audio" }
+
+        val n = samples.size
+        val raw = samples.data
 
         // Gentle loudness normalization: quiet voice notes lose words.
         var peak = 0f
         var sq = 0.0
-        for (s in samples) {
+        for (i in 0 until n) {
+            val s = raw[i]
             peak = maxOf(peak, abs(s))
             sq += s * s
         }
-        val rms = sqrt(sq / samples.size).toFloat()
+        val rms = sqrt(sq / n).toFloat()
         val gain = if (peak > 0.001f) {
             min(0.89f / peak, 0.12f / maxOf(rms, 0.001f)).coerceIn(0.5f, 4f)
         } else {
@@ -131,16 +157,16 @@ object AudioDecoder {
 
         // Fast path when already 16 kHz.
         if (srcRate == TARGET_SAMPLE_RATE) {
-            val out = FloatArray(samples.size + EDGE_PAD_SAMPLES * 2)
-            for (i in samples.indices) {
-                out[EDGE_PAD_SAMPLES + i] = (samples[i] * gain).coerceIn(-1f, 1f)
+            val out = FloatArray(n + EDGE_PAD_SAMPLES * 2)
+            for (i in 0 until n) {
+                out[EDGE_PAD_SAMPLES + i] = (raw[i] * gain).coerceIn(-1f, 1f)
             }
             return out
         }
 
         // Windowed-sinc anti-aliased resampling to 16 kHz.
         val ratio = srcRate / TARGET_SAMPLE_RATE.toDouble()
-        val outLen = (samples.size / ratio).toInt()
+        val outLen = (n / ratio).toInt()
         val out = FloatArray(outLen + EDGE_PAD_SAMPLES * 2)
         val half = 16
         val cutoff = min(1.0, 1.0 / ratio) * 0.92
@@ -150,12 +176,12 @@ object AudioDecoder {
             var acc = 0.0
             var wsum = 0.0
             for (j in center - half..center + half) {
-                if (j < 0 || j >= samples.size) continue
+                if (j < 0 || j >= n) continue
                 val d = (pos - j) * cutoff
                 val sinc = if (abs(d) < 1e-9) 1.0 else sin(Math.PI * d) / (Math.PI * d)
                 val win = 0.5 + 0.5 * cos(Math.PI * (pos - j) / half)
                 val w = sinc * win
-                acc += samples[j] * w
+                acc += raw[j] * w
                 wsum += w
             }
             val v = if (wsum != 0.0) (acc / wsum * gain).toFloat() else 0f

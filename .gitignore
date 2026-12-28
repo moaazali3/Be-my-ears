@@ -13,4 +13,6 @@ app/app/src/main/assets/silero_vad.onnx.gz
 native/target/
 native/vendor/
 app/app/src/main/jniLibs/
+tools/tinyasr.wasm
+tools/models/
 .impeccable/mocks/

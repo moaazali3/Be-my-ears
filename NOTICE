@@ -1,0 +1,25 @@
+# Third-Party Notices & Attribution
+
+Be My Ears is free and open-source software licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full license text.
+
+This project includes or builds against the following open-source components:
+
+## TinyASR
+- **Author:** Dmytro Karaush ([@dkaraush](https://github.com/dkaraush))
+- **Source:** https://github.com/dkaraush/tinyasr
+- **License:** GPL-3.0-or-later
+
+## TinyASR Arabic Model Weights (`ar.tzf`)
+- **Publisher:** TelegramMessenger
+- **Source:** https://huggingface.co/TelegramMessenger/TinyASR
+- **License:** GPL-3.0
+
+## Silero VAD (`silero_vad.onnx`)
+- **Authors:** Silero Team
+- **Source:** https://github.com/snakers4/silero-vad
+- **License:** MIT License
+
+## IBM Plex Sans Arabic
+- **Authors:** IBM Corp.
+- **Source:** https://github.com/google/fonts/tree/main/ofl/ibmplexsansarabic
+- **License:** SIL Open Font License 1.1

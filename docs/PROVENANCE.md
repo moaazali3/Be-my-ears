@@ -3,7 +3,7 @@
 | File | Source | Licence |
 |---|---|---|
 | `tinyasr` (Rust crate, sparse-checkout) | github.com/dkaraush/tinyasr (`src/`, `include/`) | GPL-3.0-or-later |
-| `silero_vad.onnx.gz` | github.com/dkaraush/tinyasr `models/` | GPL-3.0-or-later (repo) |
+| `silero_vad.onnx.gz` | github.com/snakers4/silero-vad (bundled via dkaraush/tinyasr `models/`) | MIT |
 | `ar.tzf.gz` | huggingface.co/TelegramMessenger/TinyASR `models/ar.tzf.gz` | GPL-3.0 |
 | `IBM Plex Sans Arabic` (`.ttf`) | github.com/google/fonts `ofl/ibmplexsansarabic` | SIL Open Font License 1.1 |
 
