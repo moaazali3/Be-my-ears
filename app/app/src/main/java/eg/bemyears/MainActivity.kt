@@ -74,6 +74,7 @@ import eg.bemyears.engine.AsrEngine
 import eg.bemyears.service.LiveCaptionService
 import eg.bemyears.service.OverlayCaptionService
 import eg.bemyears.ui.screens.LiveCaptionScreen
+import eg.bemyears.ui.screens.OnboardingScreen
 import eg.bemyears.ui.screens.SettingsScreen
 import eg.bemyears.ui.screens.VoiceNoteUiState
 import eg.bemyears.ui.screens.VoiceNotesScreen
@@ -95,6 +96,7 @@ private enum class PendingOverlayMode { NONE, MEDIA, MIC }
 class MainActivity : ComponentActivity(), AsrEngine.Listener {
 
     private var selectedTab by mutableStateOf(AppTab.LIVE)
+    private var showOnboarding by mutableStateOf(false)
     private var engineReady by mutableStateOf(false)
     private var noteState by mutableStateOf(VoiceNoteUiState())
     private var historyList by mutableStateOf(emptyList<HistoryItem>())
@@ -111,7 +113,11 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
         engineReady = AsrEngine.ready
         historyList = HistoryStore.load(this)
 
-        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_VIEW) {
+        val launchedFromShare =
+            intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_VIEW
+        showOnboarding = !AppPrefs.load(this).onboardingDone && !launchedFromShare
+
+        if (launchedFromShare) {
             selectedTab = AppTab.NOTES
             handleIntent(intent)
         }
@@ -253,6 +259,16 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
 
             BeMyEarsTheme(themeMode = settings.themeMode) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    if (showOnboarding) {
+                        OnboardingScreen(
+                            onFinish = {
+                                AppPrefs.saveOnboardingDone(this@MainActivity, true)
+                                settings = settings.copy(onboardingDone = true)
+                                showOnboarding = false
+                            }
+                        )
+                        return@CompositionLocalProvider
+                    }
                     val braun = LocalBraun.current
 
                     if (showOverlaySheet) {
@@ -531,6 +547,9 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                     onDiarizationChange = { enabled ->
                                         settings = settings.copy(diarizationEnabled = enabled)
                                         AppPrefs.saveDiarizationEnabled(this@MainActivity, enabled)
+                                    },
+                                    onShowOnboarding = {
+                                        showOnboarding = true
                                     }
                                 )
                             }
@@ -545,6 +564,7 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_VIEW) {
+            showOnboarding = false
             selectedTab = AppTab.NOTES
             handleIntent(intent)
         }

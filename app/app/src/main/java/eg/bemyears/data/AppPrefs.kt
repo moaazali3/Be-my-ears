@@ -9,7 +9,8 @@ data class AppSettings(
     val overlayOpacity: Float = 0.90f,
     val overlayFontSizeSp: Float = 19f,
     val overlayHeightDp: Int = 116,
-    val diarizationEnabled: Boolean = true
+    val diarizationEnabled: Boolean = true,
+    val onboardingDone: Boolean = false
 ) {
     companion object {
         const val THEME_SYSTEM = "system"
@@ -27,6 +28,7 @@ object AppPrefs {
     private const val KEY_OVERLAY_FONT_SIZE = "overlay_font_size_sp"
     private const val KEY_OVERLAY_HEIGHT = "overlay_height_dp"
     private const val KEY_DIARIZATION = "diarization_enabled"
+    private const val KEY_ONBOARDING_DONE = "onboarding_done"
 
     fun load(ctx: Context): AppSettings {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -38,7 +40,8 @@ object AppPrefs {
             overlayOpacity = prefs.getFloat(KEY_OVERLAY_OPACITY, 0.90f).coerceIn(0.60f, 1.0f),
             overlayFontSizeSp = prefs.getFloat(KEY_OVERLAY_FONT_SIZE, 19f).coerceIn(14f, 28f),
             overlayHeightDp = prefs.getInt(KEY_OVERLAY_HEIGHT, 116).coerceIn(80, 200),
-            diarizationEnabled = prefs.getBoolean(KEY_DIARIZATION, true)
+            diarizationEnabled = prefs.getBoolean(KEY_DIARIZATION, true),
+            onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         )
     }
 
@@ -88,6 +91,13 @@ object AppPrefs {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_DIARIZATION, enabled)
+            .apply()
+    }
+
+    fun saveOnboardingDone(ctx: Context, done: Boolean) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ONBOARDING_DONE, done)
             .apply()
     }
 }

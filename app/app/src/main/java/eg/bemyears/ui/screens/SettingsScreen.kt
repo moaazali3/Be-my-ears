@@ -2,6 +2,7 @@ package eg.bemyears.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +56,8 @@ fun SettingsScreen(
     onOverlayOpacityChange: (Float) -> Unit,
     onOverlayFontSizeChange: (Float) -> Unit,
     onOverlayHeightChange: (Int) -> Unit,
-    onDiarizationChange: (Boolean) -> Unit
+    onDiarizationChange: (Boolean) -> Unit,
+    onShowOnboarding: () -> Unit
 ) {
     val braun = LocalBraun.current
 
@@ -352,9 +354,31 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
             HorizontalDivider(thickness = 1.dp, color = braun.hairline)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onShowOnboarding)
+                    .padding(vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "الجولة التعريفية",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = braun.ink
+                    )
+                    Text(
+                        text = "راجع طريقة استخدام الاستماع المباشر والشريط العائم وفويس نوتس واتساب",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = braun.mutedInk
+                    )
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = braun.hairline)
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Be My Ears 0.6.1 • أوفلاين بالكامل • GPL-3.0",
+                text = "Be My Ears 0.6.2 • أوفلاين بالكامل • GPL-3.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = braun.mutedInk
             )
