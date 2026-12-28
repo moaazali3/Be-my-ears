@@ -11,7 +11,7 @@ Free, open-source Android app for deaf and hard-of-hearing users in Egypt. Share
 
 ## التقنية
 - الموديل: [TinyASR](https://github.com/dkaraush/tinyasr) بحزمة العربي وكود اللهجة `ar-EG` (حوالي 31 ميجا).
-- النسخة الأولى (v1) بتشغّل نسخة WebAssembly الرسمية من TinyASR جوه WebView، وفك الصوت (Opus/‏m4a) بيتم بـMediaCodec في أندرويد وتحويله لـ16kHz mono.
+- النسخة الحالية (v0.2) بتشغّل نسخة WebAssembly الرسمية من TinyASR جوه WebView، وفك الصوت (Opus/‏m4a) بيتم بـMediaCodec في أندرويد وتحويله لـ16kHz mono.
 - الموديل والـWASM بيتنزلوا وقت بناء الـAPK (شوف `models/fetch-models.sh`) وبيتضمّنوا جواه، فالتطبيق نفسه مش محتاج إنترنت خالص.
 - TODO: النقل لـNative JNI (cargo-ndk فوق الـC API) لأداء أحسن على الموبايلات الضعيفة.
 
