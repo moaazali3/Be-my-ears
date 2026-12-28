@@ -7,6 +7,8 @@ data class AppSettings(
     val themeMode: String = THEME_SYSTEM,
     val contextHint: String = "",
     val overlayOpacity: Float = 0.90f,
+    val overlayFontSizeSp: Float = 19f,
+    val overlayHeightDp: Int = 116,
     val diarizationEnabled: Boolean = true
 ) {
     companion object {
@@ -22,6 +24,8 @@ object AppPrefs {
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_CONTEXT_HINT = "context_hint"
     private const val KEY_OVERLAY_OPACITY = "overlay_opacity"
+    private const val KEY_OVERLAY_FONT_SIZE = "overlay_font_size_sp"
+    private const val KEY_OVERLAY_HEIGHT = "overlay_height_dp"
     private const val KEY_DIARIZATION = "diarization_enabled"
 
     fun load(ctx: Context): AppSettings {
@@ -32,6 +36,8 @@ object AppPrefs {
                 ?: AppSettings.THEME_SYSTEM,
             contextHint = prefs.getString(KEY_CONTEXT_HINT, "") ?: "",
             overlayOpacity = prefs.getFloat(KEY_OVERLAY_OPACITY, 0.90f).coerceIn(0.60f, 1.0f),
+            overlayFontSizeSp = prefs.getFloat(KEY_OVERLAY_FONT_SIZE, 19f).coerceIn(14f, 28f),
+            overlayHeightDp = prefs.getInt(KEY_OVERLAY_HEIGHT, 116).coerceIn(80, 200),
             diarizationEnabled = prefs.getBoolean(KEY_DIARIZATION, true)
         )
     }
@@ -61,6 +67,20 @@ object AppPrefs {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putFloat(KEY_OVERLAY_OPACITY, opacity.coerceIn(0.60f, 1.0f))
+            .apply()
+    }
+
+    fun saveOverlayFontSize(ctx: Context, sp: Float) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_OVERLAY_FONT_SIZE, sp.coerceIn(14f, 28f))
+            .apply()
+    }
+
+    fun saveOverlayHeight(ctx: Context, dp: Int) {
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_OVERLAY_HEIGHT, dp.coerceIn(80, 200))
             .apply()
     }
 

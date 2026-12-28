@@ -17,6 +17,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import eg.bemyears.MainActivity
+import eg.bemyears.R
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.engine.LiveSession
 import eg.bemyears.engine.NativeDiarizer
@@ -169,7 +170,7 @@ class LiveCaptionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_bemyears)
             .setContentTitle("Be My Ears — مباشر")
             .setContentText("بيسمع ويكتب الكلام أوفلاين")
             .setOngoing(true)

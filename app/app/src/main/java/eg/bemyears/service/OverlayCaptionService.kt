@@ -24,6 +24,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import eg.bemyears.MainActivity
+import eg.bemyears.R
 import eg.bemyears.data.AppPrefs
 import eg.bemyears.engine.AsrEngine
 import eg.bemyears.engine.LiveSession
@@ -73,6 +74,13 @@ class OverlayCaptionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_REFRESH_APPEARANCE -> {
+                val s = AppPrefs.load(this)
+                mainHandler.post {
+                    overlay?.updateAppearance(s.overlayFontSizeSp, s.overlayHeightDp, s.overlayOpacity)
+                }
+                return START_NOT_STICKY
+            }
             ACTION_STOP -> {
                 stopCaptureAndDetach()
                 stopSelf()
@@ -167,7 +175,7 @@ class OverlayCaptionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_bemyears)
             .setContentTitle("Be My Ears — الشريط العائم ($modeLabel)")
             .setContentText("شغّال أوفلاين فوق التطبيقات")
             .setOngoing(true)
@@ -184,7 +192,8 @@ class OverlayCaptionService : Service() {
             overlay = OverlayViewHolder(
                 context = this,
                 modeLabel = modeLabel,
-                fontSizeSp = settings.fontSizeSp,
+                fontSizeSp = settings.overlayFontSizeSp,
+                heightDp = settings.overlayHeightDp,
                 opacity = settings.overlayOpacity,
                 onClose = {
                     stopCaptureAndDetach()
@@ -468,6 +477,7 @@ class OverlayCaptionService : Service() {
         const val ACTION_START_MEDIA = "eg.bemyears.action.START_OVERLAY_MEDIA"
         const val ACTION_START_MIC = "eg.bemyears.action.START_OVERLAY_MIC"
         const val ACTION_STOP = "eg.bemyears.action.STOP_OVERLAY"
+        const val ACTION_REFRESH_APPEARANCE = "eg.bemyears.action.REFRESH_OVERLAY"
 
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_PROJECTION_DATA = "projection_data"
@@ -505,6 +515,15 @@ class OverlayCaptionService : Service() {
         fun stop(ctx: Context) {
             ctx.startService(
                 Intent(ctx, OverlayCaptionService::class.java).apply { action = ACTION_STOP }
+            )
+        }
+
+        fun refreshAppearance(ctx: Context) {
+            if (!_state.value.isRunning) return
+            ctx.startService(
+                Intent(ctx, OverlayCaptionService::class.java).apply {
+                    action = ACTION_REFRESH_APPEARANCE
+                }
             )
         }
     }

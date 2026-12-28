@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -142,15 +144,44 @@ fun LiveCaptionScreen(
                         )
                     }
                 }
-                IconButton(
+                Surface(
                     onClick = onOverlayClick,
-                    modifier = Modifier.size(48.dp)
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isOverlayRunning) braun.surface else braun.ground,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isOverlayRunning) braun.signalOrange else braun.hairline
+                    ),
+                    modifier = Modifier.height(40.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PictureInPictureAlt,
-                        contentDescription = "الشريط العائم",
-                        tint = if (isOverlayRunning) braun.signalOrange else braun.ink
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (isOverlayRunning) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(braun.signalOrange)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureInPictureAlt,
+                                contentDescription = null,
+                                tint = braun.ink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isOverlayRunning) "الشريط شغّال" else "شريط عائم",
+                            fontFamily = IbmPlexArabic,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            color = braun.ink
+                        )
+                    }
                 }
             }
         }

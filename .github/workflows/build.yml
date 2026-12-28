@@ -50,14 +50,14 @@ jobs:
       - name: Fetch TinyASR Arabic model & Silero VAD
         run: sh models/fetch-models.sh
 
-      - name: Build Debug APK
+      - name: Build Release APK (R8 shrunk)
         working-directory: app
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: be-my-ears-debug-apk
-          path: app/app/build/outputs/apk/debug/app-debug.apk
+          name: be-my-ears-release-apk
+          path: app/app/build/outputs/apk/release/app-release.apk

@@ -12,8 +12,8 @@ android {
         applicationId = "eg.bemyears"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.6.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -25,7 +25,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // Signed with debug key for direct GitHub Beta installs.
+            // Swap to a dedicated release keystore before Play Store upload.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

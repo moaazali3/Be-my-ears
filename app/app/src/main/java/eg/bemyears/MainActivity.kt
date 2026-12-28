@@ -516,6 +516,17 @@ class MainActivity : ComponentActivity(), AsrEngine.Listener {
                                     onOverlayOpacityChange = { opacity ->
                                         settings = settings.copy(overlayOpacity = opacity)
                                         AppPrefs.saveOverlayOpacity(this@MainActivity, opacity)
+                                        OverlayCaptionService.refreshAppearance(this@MainActivity)
+                                    },
+                                    onOverlayFontSizeChange = { sp ->
+                                        settings = settings.copy(overlayFontSizeSp = sp)
+                                        AppPrefs.saveOverlayFontSize(this@MainActivity, sp)
+                                        OverlayCaptionService.refreshAppearance(this@MainActivity)
+                                    },
+                                    onOverlayHeightChange = { dp ->
+                                        settings = settings.copy(overlayHeightDp = dp)
+                                        AppPrefs.saveOverlayHeight(this@MainActivity, dp)
+                                        OverlayCaptionService.refreshAppearance(this@MainActivity)
                                     },
                                     onDiarizationChange = { enabled ->
                                         settings = settings.copy(diarizationEnabled = enabled)

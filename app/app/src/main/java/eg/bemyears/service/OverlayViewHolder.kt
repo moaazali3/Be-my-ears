@@ -30,8 +30,9 @@ import kotlin.math.roundToInt
 class OverlayViewHolder(
     private val context: Context,
     private val modeLabel: String,
-    private val fontSizeSp: Float,
-    private val opacity: Float,
+    private var fontSizeSp: Float,
+    private var heightDp: Int,
+    private var opacity: Float,
     private val onClose: () -> Unit
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -160,7 +161,7 @@ class OverlayViewHolder(
         card.addView(header)
 
         // Caption body inside a bounded ScrollView so the newest words always stay visible
-        val overlaySp = fontSizeSp.coerceIn(16f, 24f)
+        val overlaySp = fontSizeSp.coerceIn(14f, 28f)
         val caption = TextView(context).apply {
             text = "مستني الصوت…"
             textSize = overlaySp
@@ -179,7 +180,7 @@ class OverlayViewHolder(
             overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(112)
+                dp(heightDp.coerceIn(80, 200))
             ).apply {
                 topMargin = dp(4)
             }
@@ -266,6 +267,27 @@ class OverlayViewHolder(
         }
     }
 
+    fun updateAppearance(newFontSizeSp: Float, newHeightDp: Int, newOpacity: Float) {
+        fontSizeSp = newFontSizeSp.coerceIn(14f, 28f)
+        heightDp = newHeightDp.coerceIn(80, 200)
+        opacity = newOpacity.coerceIn(0.60f, 1.0f)
+
+        val alpha = (opacity * 255f).roundToInt()
+        (rootView?.background as? GradientDrawable)?.setColor(Color.argb(alpha, 0x1A, 0x1A, 0x18))
+        captionView?.textSize = fontSizeSp
+        captionScroll?.let { sv ->
+            val lp = sv.layoutParams
+            val h = dp(heightDp)
+            if (lp.height != h) {
+                lp.height = h
+                sv.layoutParams = lp
+            }
+        }
+    }
+
+    private fun currentMaxChars(): Int =
+        ((heightDp / fontSizeSp.coerceAtLeast(14f)) * 26f).roundToInt().coerceIn(90, 280)
+
     fun updateCaption(committedLines: List<String>, partialText: String, level: Float) {
         // Update compact acoustic bars
         val litCount = (level.coerceIn(0f, 1f) * METER_COUNT).roundToInt()
@@ -283,7 +305,8 @@ class OverlayViewHolder(
         }
 
         val tv = captionView ?: return
-        val trimmedPartial = trimTailWords(partialText, MAX_OVERLAY_CHARS)
+        val maxChars = currentMaxChars()
+        val trimmedPartial = trimTailWords(partialText, maxChars)
         val joinedCommitted = committedLines.joinToString("\n").trim()
 
         if (joinedCommitted.isEmpty() && trimmedPartial.isEmpty()) {
@@ -293,9 +316,9 @@ class OverlayViewHolder(
         }
 
         // Budget remaining characters for committed text so newest partial always fits
-        val committedBudget = (MAX_OVERLAY_CHARS - trimmedPartial.length - 1).coerceAtLeast(0)
+        val committedBudget = (maxChars - trimmedPartial.length - 1).coerceAtLeast(0)
         val visibleCommitted = if (trimmedPartial.isEmpty()) {
-            trimTailWords(joinedCommitted, MAX_OVERLAY_CHARS)
+            trimTailWords(joinedCommitted, maxChars)
         } else if (committedBudget >= 12) {
             trimTailWords(joinedCommitted, committedBudget)
         } else {
@@ -344,6 +367,5 @@ class OverlayViewHolder(
 
     companion object {
         private const val METER_COUNT = 10
-        private const val MAX_OVERLAY_CHARS = 160
     }
 }
